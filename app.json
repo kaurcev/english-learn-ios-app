@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "english-learn-ios-app",
+    "slug": "english-learn-ios-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.kaurcev.english-learn-ios-app",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Приложению нужен доступ к микрофону для записи и проверки вашего произношения английских фраз."
+      }
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Приложению нужен доступ к микрофону для записи и проверки вашего произношения английских фраз."
+        }
+      ]
+    ]
+  }
+}
