@@ -1,43 +1,78 @@
 import React from 'react';
-import { VStack, HStack, Text, Button, Spacer, Image } from '@expo/ui/swift-ui';
-import { foregroundStyle, font, padding, buttonStyle } from '@expo/ui/swift-ui/modifiers';
+import { VStack, HStack, Text, Button, Spacer, Label } from '@expo/ui/swift-ui';
+import {
+  foregroundStyle,
+  font,
+  padding,
+  buttonStyle,
+  background,
+  cornerRadius,
+  tint,
+  controlSize,
+} from '@expo/ui/swift-ui/modifiers';
 
 interface ExampleRowProps {
   readonly en: string;
-  readonly ru?: string;
   readonly isRecording: boolean;
   readonly onSpeak: () => void;
   readonly onToggleRecord: () => void;
 }
 
-export function ExampleRow({ en, ru, isRecording, onSpeak, onToggleRecord }: ExampleRowProps) {
+export function ExampleRow({ en, isRecording, onSpeak, onToggleRecord }: ExampleRowProps) {
+  const [englishPart, russianPart] = en.split('|').map((s) => s.trim());
+
   return (
-    <HStack modifiers={[padding({ vertical: 4 })]}>
-      <VStack alignment="leading" spacing={2}>
-        <Text modifiers={[font({ textStyle: 'headline' }), foregroundStyle('#FF9500')]}>
-          {en}
+    <VStack
+      alignment="leading"
+      spacing={10}
+      modifiers={[
+        padding({ horizontal: 14, vertical: 12 }),
+        background({ type: 'material', material: 'regular' }),
+        cornerRadius(12),
+      ]}
+    >
+      <VStack alignment="leading" spacing={3}>
+        <Text modifiers={[font({ textStyle: 'headline' })]}>
+          {englishPart}
         </Text>
-        {ru && (
+        {russianPart && (
           <Text
             modifiers={[
               font({ textStyle: 'subheadline' }),
               foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
             ]}
           >
-            {ru}
+            {russianPart}
           </Text>
         )}
       </VStack>
-      <Spacer />
-      <Button modifiers={[buttonStyle('borderless')]} onPress={onSpeak}>
-        <Image systemName="play.circle.fill" modifiers={[foregroundStyle('#007AFF')]} />
-      </Button>
-      <Button modifiers={[buttonStyle('borderless')]} onPress={onToggleRecord}>
-        <Image
-          systemName={isRecording ? 'stop.circle.fill' : 'mic.circle.fill'}
-          modifiers={[foregroundStyle(isRecording ? '#FF3B30' : '#34C759')]}
-        />
-      </Button>
-    </HStack>
+
+      <HStack spacing={8}>
+        <Button
+          modifiers={[buttonStyle('bordered'), controlSize('small'), tint('#007AFF')]}
+          onPress={onSpeak}
+        >
+          <Label title="Слушать" systemImage="speaker.wave.2.fill" />
+        </Button>
+
+        <Button
+          role={isRecording ? 'destructive' : undefined}
+          modifiers={[
+            buttonStyle(isRecording ? 'borderedProminent' : 'bordered'),
+            controlSize('small'),
+            tint(isRecording ? '#FF3B30' : '#007AFF'),
+          ]}
+          onPress={onToggleRecord}
+        >
+          <Label
+            title={isRecording ? 'Стоп' : 'Повторить'}
+            systemImage={isRecording ? 'stop.fill' : 'mic.fill'}
+            modifiers={isRecording ? [foregroundStyle('white')] : []}
+          />
+        </Button>
+
+        <Spacer />
+      </HStack>
+    </VStack>
   );
 }

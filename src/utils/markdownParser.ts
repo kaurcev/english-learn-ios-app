@@ -3,7 +3,7 @@ import { GITHUB_RAW_IMAGES_URL } from '../config/github';
 export type ParsedBlock =
   | { id: string; type: 'heading'; text: string }
   | { id: string; type: 'paragraph'; text: string }
-  | { id: string; type: 'example'; en: string; ru?: string }
+  | { id: string; type: 'example'; en: string }
   | { id: string; type: 'image'; alt: string; url: string };
 
 export interface QuizOption {
@@ -113,38 +113,64 @@ function parseImageBlock(articleId: string, line: string, lineNum: number): Pars
 function parseContentPart(articleId: string, contentPart: string): { title: string; blocks: ParsedBlock[] } {
   let title = 'Без названия';
   const blocks: ParsedBlock[] = [];
+  let paragraphBuffer: string[] = [];
   let lineNum = 0;
+
+  const flushParagraph = () => {
+    if (paragraphBuffer.length > 0) {
+      blocks.push({
+        id: `${articleId}-p-${lineNum}`,
+        type: 'paragraph',
+        text: paragraphBuffer.join(' '),
+      });
+      paragraphBuffer = [];
+    }
+  };
 
   for (const rawLine of contentPart.split('\n')) {
     lineNum += 1;
     const line = rawLine.trim();
-    if (!line || line.startsWith('-> ')) continue;
+
+    if (!line) {
+      flushParagraph();
+      continue;
+    }
+
+    if (line.startsWith('-> ')) {
+      flushParagraph();
+      continue;
+    }
 
     if (line.startsWith('# ')) {
+      flushParagraph();
       title = line.slice(2).trim();
       continue;
     }
 
     if (line.startsWith('## ')) {
+      flushParagraph();
       blocks.push({ id: `${articleId}-h-${lineNum}`, type: 'heading', text: line.slice(3).trim() });
       continue;
     }
 
     if (line.startsWith('> ')) {
-      const [en, ru] = line.slice(2).split('|').map((s) => s.trim());
-      if (en) blocks.push({ id: `${articleId}-ex-${lineNum}`, type: 'example', en, ru });
+      flushParagraph();
+      const en = line.slice(2).trim();
+      if (en) blocks.push({ id: `${articleId}-ex-${lineNum}`, type: 'example', en });
       continue;
     }
 
     const imageBlock = parseImageBlock(articleId, line, lineNum);
     if (imageBlock) {
+      flushParagraph();
       blocks.push(imageBlock);
       continue;
     }
 
-    blocks.push({ id: `${articleId}-p-${lineNum}`, type: 'paragraph', text: line });
+    paragraphBuffer.push(line);
   }
 
+  flushParagraph();
   return { title, blocks };
 }
 

@@ -38,23 +38,26 @@ export function GlobalExamScreen({ allMarkdownFiles }: GlobalExamScreenProps) {
   }, [allMarkdownFiles, seed]);
 
   const speak = (phrase: string) => {
+    const cleanEnglish = phrase.split('|')[0].trim();
     void Speech.stop();
-    Speech.speak(phrase, { language: 'en-US', rate: 0.9 });
+    Speech.speak(cleanEnglish, { language: 'en-US', rate: 0.9 });
   };
 
   return (
     <Form modifiers={[navigationTitle('Общий тест')]}>
       {examTasks.length > 0 ? (
-        <QuizSection
-          key={`exam-${seed}`}
-          tasks={examTasks}
-          onSpeak={speak}
-          onAllSolved={() => {
-            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            completeTopic(`exam-${seed}`, 50);
-            setShowResultAlert(true);
-          }}
-        />
+        <Section>
+          <QuizSection
+            key={`exam-${seed}`}
+            tasks={examTasks}
+            onSpeak={speak}
+            onAllSolved={() => {
+              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              completeTopic(`exam-${seed}`, 50);
+              setShowResultAlert(true);
+            }}
+          />
+        </Section>
       ) : (
         <Section>
           <Text>В темах пока нет тестовых заданий.</Text>

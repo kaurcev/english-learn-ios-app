@@ -4,17 +4,18 @@ import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { useAudioRecorder, RecordingPresets, AudioModule } from 'expo-audio';
 import {
-  Form,
-  Section,
+  ScrollView,
   VStack,
   Text,
   Button,
   Label,
   NavigationLink,
   Alert,
+  Divider,
 } from '@expo/ui/swift-ui';
 import {
   navigationTitle,
+  navigationBarTitleDisplayMode,
   foregroundStyle,
   font,
   padding,
@@ -49,8 +50,9 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
   const alreadyDone = isCompleted(id);
 
   const speak = (phrase: string) => {
+    const cleanEnglish = phrase.split('|')[0].trim();
     void Speech.stop();
-    Speech.speak(phrase, { language: 'en-US', rate: 0.9 });
+    Speech.speak(cleanEnglish, { language: 'en-US', rate: 0.9 });
   };
 
   const toggleRecord = async (blockId: string) => {
@@ -83,17 +85,23 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
   };
 
   return (
-    <Form modifiers={[navigationTitle(article.title)]}>
-      <Section
-        header={<Text>Материал и практика речи</Text>}
-        footer={<Text>Используйте кнопки справа от примера для прослушивания или записи голоса.</Text>}
-      >
+    <ScrollView
+      modifiers={[
+        navigationTitle(article.title),
+        navigationBarTitleDisplayMode('inline'),
+      ]}
+    >
+      <VStack alignment="leading" spacing={14} modifiers={[padding({ horizontal: 16, vertical: 16 })]}>
+        <Text modifiers={[font({ textStyle: 'title2', weight: 'bold' })]}>
+          {article.title}
+        </Text>
+
         {article.blocks.map((block) => {
           if (block.type === 'heading') {
             return (
               <Text
                 key={block.id}
-                modifiers={[font({ textStyle: 'title3', weight: 'bold' }), padding({ top: 8, bottom: 2 })]}
+                modifiers={[font({ textStyle: 'title3', weight: 'semibold' }), padding({ top: 8 })]}
               >
                 {block.text}
               </Text>
@@ -105,7 +113,6 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
               <ExampleRow
                 key={block.id}
                 en={block.en}
-                ru={block.ru}
                 isRecording={recordingBlockId === block.id}
                 onSpeak={() => speak(block.en)}
                 onToggleRecord={() => void toggleRecord(block.id)}
@@ -115,7 +122,7 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
 
           if (block.type === 'image') {
             return (
-              <VStack key={block.id} spacing={6} modifiers={[padding({ vertical: 6 })]}>
+              <VStack key={block.id} alignment="leading" spacing={6} modifiers={[padding({ vertical: 4 })]}>
                 <RNImage
                   source={{ uri: block.url }}
                   style={{ width: '100%', height: 220, borderRadius: 12 }}
@@ -136,49 +143,49 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
           }
 
           return (
-            <Text key={block.id} modifiers={[font({ textStyle: 'body' }), padding({ vertical: 4 })]}>
+            <Text key={block.id} modifiers={[font({ textStyle: 'body' })]}>
               {block.text}
             </Text>
           );
         })}
-      </Section>
 
-      {article.tasks.length > 0 ? (
-        <QuizSection
-          tasks={article.tasks}
-          onSpeak={speak}
-          onAllSolved={() => finishLesson(30 + article.tasks.length * 15)}
-        />
-      ) : (
-        <Section header={<Text>Завершение</Text>}>
-          <Button
-            modifiers={[buttonStyle(alreadyDone ? 'bordered' : 'borderedProminent'), tint('#34C759')]}
-            onPress={() => {
-              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              finishLesson(30);
-            }}
-          >
-            <Label
-              title={alreadyDone ? 'Тема пройдена' : 'Отметить тему пройденной (+30 XP)'}
-              systemImage="checkmark.circle.fill"
-              modifiers={alreadyDone ? [] : [foregroundStyle('white')]}
-            />
-          </Button>
-        </Section>
-      )}
+        {article.tasks.length > 0 ? (
+          <QuizSection
+            tasks={article.tasks}
+            onSpeak={speak}
+            onAllSolved={() => finishLesson(30 + article.tasks.length * 15)}
+          />
+        ) : (
+          <VStack spacing={12} modifiers={[padding({ top: 12 })]}>
+            <Divider />
+            <Button
+              modifiers={[
+                buttonStyle(alreadyDone ? 'bordered' : 'borderedProminent'),
+                tint(alreadyDone ? '#34C759' : '#007AFF'),
+              ]}
+              onPress={() => {
+                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                finishLesson(30);
+              }}
+            >
+              <Label
+                title={alreadyDone ? 'Тема пройдена' : 'Отметить тему пройденной'}
+                systemImage={alreadyDone ? 'checkmark.circle.fill' : 'checkmark'}
+                modifiers={alreadyDone ? [] : [foregroundStyle('white')]}
+              />
+            </Button>
+          </VStack>
+        )}
 
-      {nextTopic && (
-        <Section header={<Text>Далее</Text>}>
-          <NavigationLink value={nextTopic.id}>
-            <VStack alignment="leading" spacing={2} modifiers={[padding({ vertical: 2 })]}>
-              <Text modifiers={[font({ textStyle: 'caption', weight: 'semibold' }), foregroundStyle('#007AFF')]}>
-                Следующая тема
-              </Text>
-              <Text modifiers={[font({ textStyle: 'headline' })]}>{nextTopic.title}</Text>
-            </VStack>
-          </NavigationLink>
-        </Section>
-      )}
+        {nextTopic && (
+          <VStack alignment="leading" spacing={6} modifiers={[padding({ top: 8 })]}>
+            <Divider />
+            <NavigationLink value={nextTopic.id}>
+              <Label title={`Далее: ${nextTopic.title}`} systemImage="arrow.right.circle" />
+            </NavigationLink>
+          </VStack>
+        )}
+      </VStack>
 
       <Alert
         title="Тема пройдена"
@@ -192,6 +199,6 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
           <Button label="Продолжить" onPress={() => setShowDoneAlert(false)} />
         </Alert.Actions>
       </Alert>
-    </Form>
+    </ScrollView>
   );
 }

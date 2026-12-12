@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import * as Haptics from 'expo-haptics';
-import { Section, VStack, HStack, Text, Button, Spacer, ProgressView, Image, Label } from '@expo/ui/swift-ui';
+import { VStack, HStack, Text, Button, Spacer, ProgressView, Image, Label, Divider } from '@expo/ui/swift-ui';
 import { foregroundStyle, font, padding, buttonStyle, tint } from '@expo/ui/swift-ui/modifiers';
 import { QuizTask, QuizOption, WordToken } from '../utils/markdownParser';
 
@@ -83,11 +83,14 @@ export function QuizSection({ tasks, onSpeak, onAllSolved }: QuizSectionProps) {
   };
 
   return (
-    <Section
-      header={<Text>Проверка знаний</Text>}
-      footer={<Text>Выполните все задания, чтобы завершить тему и сохранить прогресс.</Text>}
-    >
-      <VStack spacing={6} modifiers={[padding({ vertical: 4 })]}>
+    <VStack alignment="leading" spacing={14} modifiers={[padding({ top: 12 })]}>
+      <Divider />
+
+      <Text modifiers={[font({ textStyle: 'title3', weight: 'bold' })]}>
+        Проверка знаний
+      </Text>
+
+      <VStack spacing={6}>
         <HStack>
           <Text modifiers={[font({ textStyle: 'caption', weight: 'semibold' })]}>
             Выполнено: {solvedCount} из {tasks.length}
@@ -104,7 +107,7 @@ export function QuizSection({ tasks, onSpeak, onAllSolved }: QuizSectionProps) {
         if (task.kind === 'choice') {
           const pickedOptionId = choiceAnswers[task.id];
           return (
-            <VStack key={task.id} alignment="leading" spacing={8} modifiers={[padding({ vertical: 6 })]}>
+            <VStack key={task.id} alignment="leading" spacing={8} modifiers={[padding({ vertical: 4 })]}>
               <Text modifiers={[font({ textStyle: 'headline' })]}>
                 {idx + 1}. {task.question}
               </Text>
@@ -147,7 +150,7 @@ export function QuizSection({ tasks, onSpeak, onAllSolved }: QuizSectionProps) {
         if (isFull) sentenceColor = isSentenceRight ? '#34C759' : '#FF3B30';
 
         return (
-          <VStack key={task.id} alignment="leading" spacing={8} modifiers={[padding({ vertical: 6 })]}>
+          <VStack key={task.id} alignment="leading" spacing={8} modifiers={[padding({ vertical: 4 })]}>
             <Text modifiers={[font({ textStyle: 'headline' })]}>
               {idx + 1}. Соберите фразу: «{task.translation}»
             </Text>
@@ -191,6 +194,6 @@ export function QuizSection({ tasks, onSpeak, onAllSolved }: QuizSectionProps) {
           </VStack>
         );
       })}
-    </Section>
+    </VStack>
   );
 }
