@@ -23,6 +23,9 @@ import { useContent } from '../store/content';
 import { checkAppRelease, getCurrentAppVersion, ReleaseInfo } from '../utils/appUpdater';
 import { GITHUB_REPO_URL, GITHUB_RELEASES_URL } from '../config/github';
 import { UpdateAlert } from './UpdateAlert';
+
+const SUPPORT_URL = 'https://yoomoney.ru/to/4100110853907883';
+
 const PROJECT_LINKS = [
   {
     id: 'github',
@@ -133,6 +136,13 @@ export function AboutScreen() {
             {isSyncing && <ProgressView />}
           </HStack>
         </Button>
+      </Section>
+
+      <Section
+        header={<Text>Поддержка</Text>}
+        footer={<Text>Добровольная поддержка помогает развитию проекта и добавлению новых материалов.</Text>}
+      >
+        <Link label="Поддержать автора (ЮMoney)" destination={SUPPORT_URL} />
       </Section>
 
       <Section header={<Text>Ссылки и контакты</Text>}>
