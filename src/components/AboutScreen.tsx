@@ -27,7 +27,7 @@ const PROJECT_LINKS = [
   {
     id: 'github',
     title: 'Исходный код на GitHub',
-    url: 'https://github.com/kaurcev',
+    url: GITHUB_REPO_URL,
   },
   {
     id: 'tg-channel',
