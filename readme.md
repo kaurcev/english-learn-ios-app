@@ -1,1 +1,2 @@
-# english-learn-ios-app
+# english-learn-ios-app     
+[![Build Unsigned iOS IPA](https://github.com/kaurcev/english-learn-ios-app/actions/workflows/build-ipa.yml/badge.svg)](https://github.com/kaurcev/english-learn-ios-app/actions/workflows/build-ipa.yml)
