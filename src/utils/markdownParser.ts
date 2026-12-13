@@ -30,6 +30,13 @@ export type QuizTask =
       translation: string;
       targetSentence: string;
       shuffledTokens: WordToken[];
+    }
+  | {
+      id: string;
+      kind: 'input';
+      prompt: string;
+      acceptedAnswers: string[];
+      displayAnswer: string;
     };
 
 export interface ParsedArticle {
@@ -47,6 +54,14 @@ export interface CategoryArticleItem {
   readonly nextTopic?: { readonly id: string; readonly title: string };
 }
 
+export function normalizeAnswerText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[.,!?;:«»"'()]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function deterministicShuffle<T>(items: T[], seed: number): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
@@ -56,6 +71,14 @@ function deterministicShuffle<T>(items: T[], seed: number): T[] {
     copy[j] = temp;
   }
   return copy;
+}
+
+function getStringSeed(value: string): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = (hash * 31 + value.charCodeAt(i)) % 100000;
+  }
+  return hash;
 }
 
 function createArrangeTask(
@@ -75,7 +98,31 @@ function createArrangeTask(
     kind: 'arrange',
     translation: ru,
     targetSentence: words.join(' '),
-    shuffledTokens: deterministicShuffle(tokens, lineNum),
+    shuffledTokens: deterministicShuffle(tokens, lineNum + getStringSeed(articleId)),
+  };
+}
+
+function createInputTask(
+  articleId: string,
+  line: string,
+  lineNum: number
+): Extract<QuizTask, { kind: 'input' }> {
+  const [prompt = 'Введите ответ', rawAnswers = ''] = line
+    .slice(2)
+    .split('|')
+    .map((s) => s.trim());
+
+  const variants = rawAnswers
+    .split('/')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  return {
+    id: `${articleId}-inp-${lineNum}`,
+    kind: 'input',
+    prompt,
+    acceptedAnswers: variants.map(normalizeAnswerText),
+    displayAnswer: variants[0] ?? rawAnswers,
   };
 }
 
@@ -110,101 +157,145 @@ function parseImageBlock(articleId: string, line: string, lineNum: number): Pars
   return { id: `${articleId}-img-${lineNum}`, type: 'image', alt, url };
 }
 
-function parseContentPart(articleId: string, contentPart: string): { title: string; blocks: ParsedBlock[] } {
-  let title = 'Без названия';
-  const blocks: ParsedBlock[] = [];
-  let paragraphBuffer: string[] = [];
-  let lineNum = 0;
+interface ContentParseState {
+  title: string;
+  blocks: ParsedBlock[];
+  paragraphBuffer: string[];
+}
 
-  const flushParagraph = () => {
-    if (paragraphBuffer.length > 0) {
-      blocks.push({
-        id: `${articleId}-p-${lineNum}`,
-        type: 'paragraph',
-        text: paragraphBuffer.join(' '),
-      });
-      paragraphBuffer = [];
-    }
-  };
+function flushParagraphBuffer(articleId: string, lineNum: number, state: ContentParseState): void {
+  if (state.paragraphBuffer.length === 0) return;
+  state.blocks.push({
+    id: `${articleId}-p-${lineNum}`,
+    type: 'paragraph',
+    text: state.paragraphBuffer.join(' '),
+  });
+  state.paragraphBuffer = [];
+}
 
-  for (const rawLine of contentPart.split('\n')) {
-    lineNum += 1;
-    const line = rawLine.trim();
-
-    if (!line) {
-      flushParagraph();
-      continue;
-    }
-
-    if (line.startsWith('-> ')) {
-      flushParagraph();
-      continue;
-    }
-
-    if (line.startsWith('# ')) {
-      flushParagraph();
-      title = line.slice(2).trim();
-      continue;
-    }
-
-    if (line.startsWith('## ')) {
-      flushParagraph();
-      blocks.push({ id: `${articleId}-h-${lineNum}`, type: 'heading', text: line.slice(3).trim() });
-      continue;
-    }
-
-    if (line.startsWith('> ')) {
-      flushParagraph();
-      const en = line.slice(2).trim();
-      if (en) blocks.push({ id: `${articleId}-ex-${lineNum}`, type: 'example', en });
-      continue;
-    }
-
-    const imageBlock = parseImageBlock(articleId, line, lineNum);
-    if (imageBlock) {
-      flushParagraph();
-      blocks.push(imageBlock);
-      continue;
-    }
-
-    paragraphBuffer.push(line);
+function processContentLine(
+  articleId: string,
+  line: string,
+  lineNum: number,
+  state: ContentParseState
+): void {
+  if (!line || line.startsWith('-> ')) {
+    flushParagraphBuffer(articleId, lineNum, state);
+    return;
   }
 
-  flushParagraph();
-  return { title, blocks };
+  if (line.startsWith('# ')) {
+    flushParagraphBuffer(articleId, lineNum, state);
+    state.title = line.slice(2).trim();
+    return;
+  }
+
+  if (line.startsWith('## ')) {
+    flushParagraphBuffer(articleId, lineNum, state);
+    state.blocks.push({ id: `${articleId}-h-${lineNum}`, type: 'heading', text: line.slice(3).trim() });
+    return;
+  }
+
+  if (line.startsWith('> ')) {
+    flushParagraphBuffer(articleId, lineNum, state);
+    const en = line.slice(2).trim();
+    if (en) state.blocks.push({ id: `${articleId}-ex-${lineNum}`, type: 'example', en });
+    return;
+  }
+
+  const imageBlock = parseImageBlock(articleId, line, lineNum);
+  if (imageBlock) {
+    flushParagraphBuffer(articleId, lineNum, state);
+    state.blocks.push(imageBlock);
+    return;
+  }
+
+  state.paragraphBuffer.push(line);
+}
+
+function parseContentPart(articleId: string, contentPart: string): { title: string; blocks: ParsedBlock[] } {
+  const state: ContentParseState = {
+    title: 'Без названия',
+    blocks: [],
+    paragraphBuffer: [],
+  };
+
+  let lineNum = 0;
+  for (const rawLine of contentPart.split('\n')) {
+    lineNum += 1;
+    processContentLine(articleId, rawLine.trim(), lineNum, state);
+  }
+
+  flushParagraphBuffer(articleId, lineNum, state);
+  return { title: state.title, blocks: state.blocks };
+}
+
+interface QuizParseState {
+  tasks: QuizTask[];
+  currentChoice: Extract<QuizTask, { kind: 'choice' }> | null;
+}
+
+function finalizeCurrentChoice(state: QuizParseState): void {
+  if (state.currentChoice) {
+    const seed = getStringSeed(state.currentChoice.id);
+    state.tasks.push({
+      ...state.currentChoice,
+      options: deterministicShuffle(state.currentChoice.options, seed),
+    });
+    state.currentChoice = null;
+  }
+}
+
+function processQuizLine(
+  articleId: string,
+  line: string,
+  lineNum: number,
+  state: QuizParseState
+): void {
+  if (!line || line.startsWith('-> ')) return;
+
+  if (line.startsWith('? ')) {
+    finalizeCurrentChoice(state);
+    state.currentChoice = {
+      id: `${articleId}-q-${lineNum}`,
+      kind: 'choice',
+      question: line.slice(2).trim(),
+      options: [],
+    };
+    return;
+  }
+
+  if (line.startsWith('= ')) {
+    finalizeCurrentChoice(state);
+    state.tasks.push(createArrangeTask(articleId, line, lineNum));
+    return;
+  }
+
+  if (line.startsWith('_ ')) {
+    finalizeCurrentChoice(state);
+    state.tasks.push(createInputTask(articleId, line, lineNum));
+    return;
+  }
+
+  appendChoiceOption(articleId, line, lineNum, state.currentChoice);
 }
 
 function parseQuizPart(articleId: string, quizPart?: string): QuizTask[] {
   if (!quizPart) return [];
 
-  const tasks: QuizTask[] = [];
-  let currentChoice: Extract<QuizTask, { kind: 'choice' }> | null = null;
-  let lineNum = 0;
+  const state: QuizParseState = {
+    tasks: [],
+    currentChoice: null,
+  };
 
+  let lineNum = 0;
   for (const rawLine of quizPart.split('\n')) {
     lineNum += 1;
-    const line = rawLine.trim();
-    if (!line || line.startsWith('-> ')) continue;
-
-    if (line.startsWith('? ')) {
-      if (currentChoice) tasks.push(currentChoice);
-      currentChoice = {
-        id: `${articleId}-q-${lineNum}`,
-        kind: 'choice',
-        question: line.slice(2).trim(),
-        options: [],
-      };
-    } else if (line.startsWith('= ')) {
-      if (currentChoice) tasks.push(currentChoice);
-      currentChoice = null;
-      tasks.push(createArrangeTask(articleId, line, lineNum));
-    } else {
-      appendChoiceOption(articleId, line, lineNum, currentChoice);
-    }
+    processQuizLine(articleId, rawLine.trim(), lineNum, state);
   }
 
-  if (currentChoice) tasks.push(currentChoice);
-  return tasks;
+  finalizeCurrentChoice(state);
+  return state.tasks;
 }
 
 export function parseMarkdownArticle(id: string, raw: string): ParsedArticle {

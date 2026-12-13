@@ -36,10 +36,26 @@ const ContentContext = createContext<ContentContextValue | null>(null);
 
 async function fetchCategoryMd(category: CategoryId): Promise<string | null> {
   try {
-    const response = await fetch(`${GITHUB_RAW_CONTENT_URL}/${category}.md?t=${Date.now()}`);
+    const url = `${GITHUB_RAW_CONTENT_URL}/${category}.md?t=${Date.now()}`;
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache',
+      },
+    });
+
     if (!response.ok) return null;
+
     const text = await response.text();
-    return text.trim().length > 0 ? text : null;
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+
+    // Отсекаем HTML-страницы (например, страницы ошибок или авторизации Wi-Fi)
+    if (/^<!doctype\s+html/i.test(trimmed) || /^<html/i.test(trimmed)) {
+      return null;
+    }
+
+    return text;
   } catch {
     return null;
   }
@@ -64,7 +80,7 @@ export function ContentProvider({ children }: { readonly children: React.ReactNo
       ]);
 
       if (!grammar && !pronunciation && !proverbs && !idioms) {
-        setLastSyncError('Файлы в репозитории не найдены или нет сети');
+        setLastSyncError('Не удалось загрузить файлы из репозитория или нет сети');
         setIsSyncing(false);
         return false;
       }

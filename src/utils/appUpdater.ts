@@ -14,6 +14,7 @@ interface GitHubReleaseResponse {
   tag_name?: string;
   html_url?: string;
   body?: string;
+  draft?: boolean;
   assets?: { browser_download_url?: string; name?: string }[];
 }
 
@@ -42,20 +43,38 @@ export function getCurrentAppVersion(): string {
   return Constants.expoConfig?.version ?? '1.0.0';
 }
 
+async function fetchLatestReleaseData(): Promise<GitHubReleaseResponse | null> {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'english-learn-ios-app',
+    'Cache-Control': 'no-cache',
+  };
+
+  const latestRes = await fetch(GITHUB_LATEST_RELEASE_API, { headers });
+  if (latestRes.ok) {
+    return (await latestRes.json()) as GitHubReleaseResponse;
+  }
+
+  if (latestRes.status === 404) {
+    const listUrl = GITHUB_LATEST_RELEASE_API.replace(/\/latest$/, '?per_page=5');
+    const listRes = await fetch(listUrl, { headers });
+    if (listRes.ok) {
+      const releases = (await listRes.json()) as GitHubReleaseResponse[];
+      return releases.find((r) => !r.draft && Boolean(r.tag_name)) ?? null;
+    }
+  }
+
+  return null;
+}
+
 export async function checkAppRelease(): Promise<ReleaseInfo | null> {
   const currentVersion = getCurrentAppVersion();
 
   try {
-    const response = await fetch(GITHUB_LATEST_RELEASE_API, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (!response.ok) return null;
+    const data = await fetchLatestReleaseData();
+    if (!data?.tag_name) return null;
 
-    const data = (await response.json()) as GitHubReleaseResponse;
-    const rawTag = data.tag_name ?? '';
-    if (!rawTag) return null;
-
-    const latestVersion = rawTag.replace(/^v/i, '');
+    const latestVersion = data.tag_name.replace(/^v/i, '');
     const ipaAsset = data.assets?.find((a) => a.name?.endsWith('.ipa'));
     const downloadUrl = ipaAsset?.browser_download_url ?? data.html_url ?? GITHUB_RELEASES_URL;
 

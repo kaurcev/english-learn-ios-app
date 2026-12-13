@@ -1,31 +1,19 @@
-import React, { useState, useMemo } from 'react';
-import { Image as RNImage } from 'react-native';
+import React, { useState, useMemo, useEffect } from 'react';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
 import { useAudioRecorder, RecordingPresets, AudioModule } from 'expo-audio';
-import {
-  ScrollView,
-  VStack,
-  Text,
-  Button,
-  Label,
-  NavigationLink,
-  Alert,
-  Divider,
-} from '@expo/ui/swift-ui';
+import { ScrollView, VStack } from '@expo/ui/swift-ui';
 import {
   navigationTitle,
   navigationBarTitleDisplayMode,
-  foregroundStyle,
-  font,
   padding,
-  buttonStyle,
-  tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { useProgress } from '../store/progress';
 import { parseMarkdownArticle } from '../utils/markdownParser';
-import { ExampleRow } from './ExampleRow';
-import { QuizSection } from './QuizSection';
+import { LessonStepIndicator } from './article/LessonStepIndicator';
+import { TheoryStepView } from './article/TheoryStepView';
+import { PracticeStepView } from './article/PracticeStepView';
+import { LessonCompleteView } from './article/LessonCompleteView';
 
 export interface NextTopicTarget {
   readonly id: string;
@@ -40,14 +28,33 @@ interface ArticleViewerProps {
 
 export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps) {
   const article = useMemo(() => parseMarkdownArticle(id, rawMarkdown), [id, rawMarkdown]);
-  const { isCompleted, completeTopic } = useProgress();
+  const { xp, isCompleted, completeTopic } = useProgress();
 
-  const [showDoneAlert, setShowDoneAlert] = useState(false);
+  // 0 = Теория, 1..N = Задания теста
+  const [activeStep, setActiveStep] = useState(0);
+  const [solvedTaskIndices, setSolvedTaskIndices] = useState<number[]>([]);
+  const [lessonRewarded, setLessonRewarded] = useState(false);
+  const [isLessonCompleted, setIsLessonCompleted] = useState(false);
   const [earnedLastXp, setEarnedLastXp] = useState(0);
+  const [attemptVersion, setAttemptVersion] = useState(0);
+
   const [recordingBlockId, setRecordingBlockId] = useState<string | null>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const alreadyDone = isCompleted(id);
+  const totalTasks = article.tasks.length;
+
+  // Сбрасываем локальное состояние урока при общем сбросе прогресса в настройках
+  useEffect(() => {
+    if (xp === 0 && !alreadyDone) {
+      setActiveStep(0);
+      setSolvedTaskIndices([]);
+      setLessonRewarded(false);
+      setIsLessonCompleted(false);
+      setEarnedLastXp(0);
+      setAttemptVersion((prev) => prev + 1);
+    }
+  }, [xp, alreadyDone]);
 
   const speak = (phrase: string) => {
     const cleanEnglish = phrase.split('|')[0].trim();
@@ -79,9 +86,97 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
   };
 
   const finishLesson = (reward: number) => {
-    setEarnedLastXp(alreadyDone ? 10 : reward);
-    completeTopic(id, reward);
-    setShowDoneAlert(true);
+    if (!lessonRewarded) {
+      const gained = alreadyDone ? 10 : reward;
+      setEarnedLastXp(gained);
+      completeTopic(id, reward);
+      setLessonRewarded(true);
+    }
+    setIsLessonCompleted(true);
+  };
+
+  const handleSelectStep = (step: number) => {
+    void Haptics.selectionAsync();
+    setIsLessonCompleted(false);
+    setActiveStep(step);
+  };
+
+  const handleStartPractice = () => {
+    void Haptics.selectionAsync();
+    setIsLessonCompleted(false);
+    setActiveStep(1);
+  };
+
+  const handleTaskSolved = (taskIndex: number) => {
+    if (!solvedTaskIndices.includes(taskIndex)) {
+      setSolvedTaskIndices((prev) => [...prev, taskIndex]);
+    }
+  };
+
+  const handleNextTask = (taskIndex: number) => {
+    void Haptics.selectionAsync();
+
+    if (taskIndex + 1 < totalTasks) {
+      setActiveStep(taskIndex + 2);
+      return;
+    }
+
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    finishLesson(30 + totalTasks * 15);
+  };
+
+  const currentTaskIndex = activeStep - 1;
+  const currentTask = activeStep > 0 ? article.tasks[currentTaskIndex] : undefined;
+  const allTasksSolved = totalTasks > 0 && solvedTaskIndices.length === totalTasks;
+
+  const renderStage = () => {
+    if (isLessonCompleted) {
+      return (
+        <LessonCompleteView
+          title={article.title}
+          earnedXp={earnedLastXp}
+          nextTopic={nextTopic}
+          onReviewTheory={() => handleSelectStep(0)}
+        />
+      );
+    }
+
+    if (activeStep === 0 || !currentTask) {
+      return (
+        <TheoryStepView
+          title={article.title}
+          blocks={article.blocks}
+          hasQuiz={totalTasks > 0}
+          alreadyDone={alreadyDone}
+          recordingBlockId={recordingBlockId}
+          nextTopic={nextTopic}
+          onSpeak={speak}
+          onToggleRecord={(blockId) => void toggleRecord(blockId)}
+          onStartPractice={handleStartPractice}
+          onCompleteWithoutQuiz={() => {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            finishLesson(30);
+          }}
+        />
+      );
+    }
+
+    return (
+      <PracticeStepView
+        key={`practice-${id}-v${attemptVersion}`}
+        task={currentTask}
+        taskIndex={currentTaskIndex}
+        totalTasks={totalTasks}
+        isTaskSolved={solvedTaskIndices.includes(currentTaskIndex)}
+        allTasksSolved={allTasksSolved}
+        alreadyDone={alreadyDone}
+        nextTopic={nextTopic}
+        onBackToTheory={() => handleSelectStep(0)}
+        onTaskSolved={() => handleTaskSolved(currentTaskIndex)}
+        onNextTask={() => handleNextTask(currentTaskIndex)}
+        onSpeak={speak}
+      />
+    );
   };
 
   return (
@@ -91,114 +186,18 @@ export function ArticleViewer({ rawMarkdown, id, nextTopic }: ArticleViewerProps
         navigationBarTitleDisplayMode('inline'),
       ]}
     >
-      <VStack alignment="leading" spacing={14} modifiers={[padding({ horizontal: 16, vertical: 16 })]}>
-        <Text modifiers={[font({ textStyle: 'title2', weight: 'bold' })]}>
-          {article.title}
-        </Text>
-
-        {article.blocks.map((block) => {
-          if (block.type === 'heading') {
-            return (
-              <Text
-                key={block.id}
-                modifiers={[font({ textStyle: 'title3', weight: 'semibold' }), padding({ top: 8 })]}
-              >
-                {block.text}
-              </Text>
-            );
-          }
-
-          if (block.type === 'example') {
-            return (
-              <ExampleRow
-                key={block.id}
-                en={block.en}
-                isRecording={recordingBlockId === block.id}
-                onSpeak={() => speak(block.en)}
-                onToggleRecord={() => void toggleRecord(block.id)}
-              />
-            );
-          }
-
-          if (block.type === 'image') {
-            return (
-              <VStack key={block.id} alignment="leading" spacing={6} modifiers={[padding({ vertical: 4 })]}>
-                <RNImage
-                  source={{ uri: block.url }}
-                  style={{ width: '100%', height: 220, borderRadius: 12 }}
-                  resizeMode="contain"
-                />
-                {block.alt.length > 0 && (
-                  <Text
-                    modifiers={[
-                      font({ textStyle: 'caption' }),
-                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                    ]}
-                  >
-                    {block.alt}
-                  </Text>
-                )}
-              </VStack>
-            );
-          }
-
-          return (
-            <Text key={block.id} modifiers={[font({ textStyle: 'body' })]}>
-              {block.text}
-            </Text>
-          );
-        })}
-
-        {article.tasks.length > 0 ? (
-          <QuizSection
-            tasks={article.tasks}
-            onSpeak={speak}
-            onAllSolved={() => finishLesson(30 + article.tasks.length * 15)}
+      <VStack alignment="leading" spacing={16} modifiers={[padding({ horizontal: 16, vertical: 16 })]}>
+        {!isLessonCompleted && (
+          <LessonStepIndicator
+            activeStep={activeStep}
+            totalQuizTasks={totalTasks}
+            solvedTaskIndices={solvedTaskIndices}
+            onSelectStep={handleSelectStep}
           />
-        ) : (
-          <VStack spacing={12} modifiers={[padding({ top: 12 })]}>
-            <Divider />
-            <Button
-              modifiers={[
-                buttonStyle(alreadyDone ? 'bordered' : 'borderedProminent'),
-                tint(alreadyDone ? '#34C759' : '#007AFF'),
-              ]}
-              onPress={() => {
-                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                finishLesson(30);
-              }}
-            >
-              <Label
-                title={alreadyDone ? 'Тема пройдена' : 'Отметить тему пройденной'}
-                systemImage={alreadyDone ? 'checkmark.circle.fill' : 'checkmark'}
-                modifiers={alreadyDone ? [] : [foregroundStyle('white')]}
-              />
-            </Button>
-          </VStack>
         )}
 
-        {nextTopic && (
-          <VStack alignment="leading" spacing={6} modifiers={[padding({ top: 8 })]}>
-            <Divider />
-            <NavigationLink value={nextTopic.id}>
-              <Label title={`Далее: ${nextTopic.title}`} systemImage="arrow.right.circle" />
-            </NavigationLink>
-          </VStack>
-        )}
+        {renderStage()}
       </VStack>
-
-      <Alert
-        title="Тема пройдена"
-        isPresented={showDoneAlert}
-        onIsPresentedChange={setShowDoneAlert}
-      >
-        <Alert.Message>
-          <Text>Начислено {earnedLastXp} XP. Прогресс сохранён.</Text>
-        </Alert.Message>
-        <Alert.Actions>
-          <Button label="Продолжить" onPress={() => setShowDoneAlert(false)} />
-        </Alert.Actions>
-      </Alert>
     </ScrollView>
   );
 }

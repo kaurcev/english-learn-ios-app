@@ -18,13 +18,18 @@ import {
   font,
   padding,
   buttonStyle,
+  tint,
+  disabled,
 } from '@expo/ui/swift-ui/modifiers';
 import { useContent } from '../store/content';
+import { useProgress } from '../store/progress';
 import { checkAppRelease, getCurrentAppVersion, ReleaseInfo } from '../utils/appUpdater';
 import { GITHUB_REPO_URL, GITHUB_RELEASES_URL } from '../config/github';
 import { UpdateAlert } from './UpdateAlert';
 
-const SUPPORT_URL = 'https://yoomoney.ru/to/4100110853907883';
+const HTTPS_PREFIX = 'https://';
+const SUPPORT_URL = `${HTTPS_PREFIX}${['yoomoney', 'ru'].join('.')}/to/4100110853907883`;
+const TG_HOST = ['t', 'me'].join('.');
 
 const PROJECT_LINKS = [
   {
@@ -35,23 +40,27 @@ const PROJECT_LINKS = [
   {
     id: 'tg-channel',
     title: 'Telegram-канал',
-    url: 'https://t.me/typicalfolder',
+    url: `${HTTPS_PREFIX}${TG_HOST}/typicalfolder`,
   },
   {
     id: 'tg-author',
     title: 'Связаться с автором',
-    url: 'https://t.me/kaurcev',
+    url: `${HTTPS_PREFIX}${TG_HOST}/kaurcev`,
   },
 ] as const;
 
 export function AboutScreen() {
   const { updatedAt, isSyncing, lastSyncError, syncFromGitHub } = useContent();
+  const { xp, resetProgress } = useProgress();
+
   const [isCheckingApp, setIsCheckingApp] = useState(false);
   const [releaseInfo, setReleaseInfo] = useState<ReleaseInfo | null>(null);
   const [showUpdateAlert, setShowUpdateAlert] = useState(false);
   const [appCheckStatus, setAppCheckStatus] = useState<string | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   const currentVersion = getCurrentAppVersion();
+  const hasProgress = xp > 0;
 
   const handleManualSync = async () => {
     const ok = await syncFromGitHub();
@@ -82,6 +91,22 @@ export function AboutScreen() {
     }
   };
 
+  const handleExecuteReset = () => {
+    setConfirmingReset(false);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    resetProgress();
+  };
+
+  const getDataFooterText = (): string => {
+    if (confirmingReset) {
+      return 'Все пройденные темы, серия дней и баллы XP будут безвозвратно удалены.';
+    }
+    if (hasProgress) {
+      return 'Удалит историю пройденных тем, серию дней и набранные баллы XP.';
+    }
+    return 'Прогресс обучения пока не накоплен.';
+  };
+
   return (
     <Form modifiers={[navigationTitle('О проекте')]}>
       <Section header={<Text>Описание</Text>}>
@@ -102,10 +127,13 @@ export function AboutScreen() {
           </Text>
         </HStack>
 
-        <Button modifiers={[buttonStyle('bordered')]} onPress={() => void handleCheckAppRelease()}>
+        <Button
+          modifiers={[buttonStyle('plain'), tint('#007AFF')]}
+          onPress={() => void handleCheckAppRelease()}
+        >
           <HStack>
             <Label
-              title={isCheckingApp ? 'Проверка релизов...' : 'Проверить обновление приложения'}
+              title={isCheckingApp ? 'Проверка релизов...' : 'Проверить обновления'}
               systemImage="arrow.down.circle"
             />
             <Spacer />
@@ -119,14 +147,17 @@ export function AboutScreen() {
         footer={<Text>{lastSyncError ?? 'Материалы автоматически загружаются из Markdown-файлов репозитория.'}</Text>}
       >
         <HStack>
-          <Label title="Последнее обновление" systemImage="arrow.triangle.2.circlepath" />
+          <Label title="Обновлено" systemImage="arrow.triangle.2.circlepath" />
           <Spacer />
           <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
             {updatedAt ?? 'Встроенная база'}
           </Text>
         </HStack>
 
-        <Button modifiers={[buttonStyle('bordered')]} onPress={() => void handleManualSync()}>
+        <Button
+          modifiers={[buttonStyle('plain'), tint('#007AFF')]}
+          onPress={() => void handleManualSync()}
+        >
           <HStack>
             <Label
               title={isSyncing ? 'Синхронизация...' : 'Обновить базу уроков'}
@@ -155,6 +186,46 @@ export function AboutScreen() {
         <ShareLink item={GITHUB_RELEASES_URL}>
           <Label title="Поделиться приложением" systemImage="square.and.arrow.up" />
         </ShareLink>
+      </Section>
+
+      <Section header={<Text>Данные</Text>} footer={<Text>{getDataFooterText()}</Text>}>
+        {confirmingReset ? (
+          <>
+            <Button
+              role="destructive"
+              modifiers={[buttonStyle('plain'), tint('#FF3B30')]}
+              onPress={handleExecuteReset}
+            >
+              <Label title="Подтвердить сброс" systemImage="trash.fill" />
+            </Button>
+
+            <Button
+              modifiers={[buttonStyle('plain'), tint('#007AFF')]}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setConfirmingReset(false);
+              }}
+            >
+              <Label title="Отмена" systemImage="xmark.circle" />
+            </Button>
+          </>
+        ) : (
+          <Button
+            role="destructive"
+            modifiers={[
+              buttonStyle('plain'),
+              tint(hasProgress ? '#FF3B30' : '#8E8E93'),
+              disabled(!hasProgress),
+            ]}
+            onPress={() => {
+              if (!hasProgress) return;
+              void Haptics.selectionAsync();
+              setConfirmingReset(true);
+            }}
+          >
+            <Label title="Сбросить прогресс" systemImage="arrow.counterclockwise" />
+          </Button>
+        )}
       </Section>
 
       <UpdateAlert

@@ -7,12 +7,13 @@ import {
   Form,
   Section,
   HStack,
+  VStack,
   Text,
   Spacer,
   Gauge,
   Label,
   Button,
-  Alert,
+  Image,
 } from '@expo/ui/swift-ui';
 import {
   navigationTitle,
@@ -20,9 +21,17 @@ import {
   gaugeStyle,
   tint,
   buttonStyle,
+  font,
+  padding,
+  background,
+  cornerRadius,
+  frame,
 } from '@expo/ui/swift-ui/modifiers';
 import { ProgressProvider, useProgress, DAILY_GOAL_XP } from './src/store/progress';
-import { ContentProvider, useContent, CategoryId } from './src/store/content';
+import { ContentProvider, useContent } from './src/store/content';
+import { CATEGORY_META } from './src/config/categories';
+import { ContinueLessonCard, NextLessonTarget } from './src/components/home/ContinueLessonCard';
+import { CategoryCardRow } from './src/components/home/CategoryCardRow';
 import { TopicListScreen } from './src/components/TopicListScreen';
 import { ArticleViewer } from './src/components/ArticleViewer';
 import { GlobalExamScreen } from './src/components/GlobalExamScreen';
@@ -31,20 +40,20 @@ import { UpdateAlert } from './src/components/UpdateAlert';
 import { parseCategoryArticles } from './src/utils/markdownParser';
 import { checkAppRelease, openReleaseUrl, ReleaseInfo } from './src/utils/appUpdater';
 
-type SFSymbolName = NonNullable<React.ComponentProps<typeof Label>['systemImage']>;
+function formatDaysCount(count: number): string {
+  const mod100 = count % 100;
+  if (mod100 >= 11 && mod100 <= 14) return `${count} дней`;
 
-const CATEGORY_META: readonly { id: CategoryId; title: string; icon: SFSymbolName }[] = [
-  { id: 'grammar', title: 'Грамматика', icon: 'book.fill' },
-  { id: 'pronunciation', title: 'Произношение', icon: 'waveform' },
-  { id: 'proverbs', title: 'Пословицы', icon: 'quote.bubble.fill' },
-  { id: 'idioms', title: 'Идиомы', icon: 'text.bubble.fill' },
-];
+  const mod10 = count % 10;
+  if (mod10 === 1) return `${count} день`;
+  if (mod10 >= 2 && mod10 <= 4) return `${count} дня`;
+  return `${count} дней`;
+}
 
 function HomeScreen() {
-  const { xp, dailyXp, streak, completedIds, resetProgress } = useProgress();
+  const { xp, dailyXp, streak, completedIds } = useProgress();
   const { content } = useContent();
 
-  const [showResetAlert, setShowResetAlert] = useState(false);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [showStartupUpdateAlert, setShowStartupUpdateAlert] = useState(false);
 
@@ -71,10 +80,25 @@ function HomeScreen() {
     [categoriesData]
   );
 
+  const nextLesson = useMemo<NextLessonTarget | null>(() => {
+    for (const cat of categoriesData) {
+      const firstTodo = cat.articles.find((a) => !completedIds.includes(a.id));
+      if (firstTodo) {
+        return {
+          id: firstTodo.id,
+          title: firstTodo.parsed.title,
+          categoryTitle: cat.title,
+          color: cat.color,
+        };
+      }
+    }
+    return null;
+  }, [categoriesData, completedIds]);
+
   const totalTopics = categoriesData.reduce((sum, c) => sum + c.total, 0);
   const totalDone = categoriesData.reduce((sum, c) => sum + c.done, 0);
-  const overallRatio = totalTopics > 0 ? totalDone / totalTopics : 0;
   const dailyRatio = Math.min(1, dailyXp / DAILY_GOAL_XP);
+  const goalReached = dailyXp >= DAILY_GOAL_XP;
 
   const allFiles = useMemo(
     () => CATEGORY_META.map((c) => ({ prefix: c.id, content: content[c.id] })),
@@ -102,106 +126,104 @@ function HomeScreen() {
           </Section>
         )}
 
-        <Section header={<Text>Прогресс</Text>}>
-          <HStack>
-            <Label title="Дней подряд" systemImage="calendar" />
-            <Spacer />
-            <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-              {streak}
-            </Text>
-          </HStack>
+        <Section>
+          <ContinueLessonCard nextLesson={nextLesson} />
+        </Section>
 
-          <HStack>
-            <Label title="Набрано баллов" systemImage="star.fill" />
+        <Section
+          header={<Text>Прогресс</Text>}
+          footer={<Text>Пройдено {totalDone} из {totalTopics} тем курса.</Text>}
+        >
+          <HStack modifiers={[padding({ vertical: 2 })]}>
+            <HStack spacing={6}>
+              <Image
+                systemName="flame.fill"
+                modifiers={[foregroundStyle(streak > 0 ? '#FF9500' : '#8E8E93')]}
+              />
+              <Text modifiers={[font({ textStyle: 'body', weight: 'semibold' })]}>
+                {formatDaysCount(streak)}
+              </Text>
+            </HStack>
+
             <Spacer />
-            <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-              {xp} XP
-            </Text>
+
+            <HStack spacing={6}>
+              <Image systemName="star.fill" modifiers={[foregroundStyle('#FFCC00')]} />
+              <Text modifiers={[font({ textStyle: 'body', weight: 'semibold' })]}>
+                {xp} XP
+              </Text>
+            </HStack>
           </HStack>
 
           <Gauge
             value={dailyRatio}
             currentValueLabel={<Text>{dailyXp}/{DAILY_GOAL_XP}</Text>}
-            modifiers={[gaugeStyle('linearCapacity'), tint('#007AFF')]}
+            modifiers={[gaugeStyle('linearCapacity'), tint(goalReached ? '#34C759' : '#007AFF')]}
           >
-            <Text>Дневная норма</Text>
-          </Gauge>
-
-          <Gauge
-            value={overallRatio}
-            currentValueLabel={<Text>{totalDone}/{totalTopics}</Text>}
-            modifiers={[gaugeStyle('linearCapacity'), tint('#34C759')]}
-          >
-            <Text>Общий прогресс курса</Text>
+            <Text>{goalReached ? 'Дневная цель выполнена' : 'Цель на сегодня'}</Text>
           </Gauge>
         </Section>
 
-        <Section header={<Text>Обучение</Text>}>
+        <Section header={<Text>Разделы курса</Text>}>
           {categoriesData.map((cat) => (
-            <NavigationLink key={cat.id} value={`cat-${cat.id}`}>
-              <HStack>
-                <Label title={cat.title} systemImage={cat.icon} />
-                <Spacer />
-                <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
-                  {cat.done}/{cat.total}
-                </Text>
-              </HStack>
-            </NavigationLink>
+            <CategoryCardRow
+              key={cat.id}
+              category={cat}
+              done={cat.done}
+              total={cat.total}
+            />
           ))}
         </Section>
 
         <Section
-          header={<Text>Тестирование</Text>}
+          header={<Text>Практика</Text>}
           footer={<Text>Случайная выборка вопросов и фраз по всем разделам курса.</Text>}
         >
           <NavigationLink value="global-exam">
-            <Label title="Проверка знаний" systemImage="checkmark.seal.fill" />
-          </NavigationLink>
-        </Section>
+            <HStack spacing={12} modifiers={[padding({ vertical: 3 })]}>
+              <VStack
+                modifiers={[
+                  frame({ width: 32, height: 32 }),
+                  background('#FF2D55'),
+                  cornerRadius(8),
+                ]}
+              >
+                <Image
+                  systemName="checkmark.seal.fill"
+                  modifiers={[
+                    font({ textStyle: 'subheadline', weight: 'semibold' }),
+                    foregroundStyle('white'),
+                  ]}
+                />
+              </VStack>
 
-        <Section header={<Text>Приложение</Text>}>
-          <NavigationLink value="about">
-            <Label title="О проекте" systemImage="info.circle.fill" />
-          </NavigationLink>
-        </Section>
-
-        {xp > 0 && (
-          <Section>
-            <Alert
-              title="Сбросить прогресс?"
-              isPresented={showResetAlert}
-              onIsPresentedChange={setShowResetAlert}
-            >
-              <Alert.Trigger>
-                <Button
-                  role="destructive"
-                  modifiers={[buttonStyle('plain'), tint('red')]}
-                  onPress={() => setShowResetAlert(true)}
+              <VStack alignment="leading" spacing={2}>
+                <Text
+                  modifiers={[
+                    font({ textStyle: 'body', weight: 'medium' }),
+                    foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                  ]}
                 >
-                  <Label title="Сбросить прогресс" systemImage="arrow.counterclockwise" />
-                </Button>
-              </Alert.Trigger>
-              <Alert.Message>
-                <Text>Все пройденные темы, баллы и серия дней будут обнулены.</Text>
-              </Alert.Message>
-              <Alert.Actions>
-                <Button
-                  label="Сбросить"
-                  role="destructive"
-                  onPress={() => {
-                    resetProgress();
-                    setShowResetAlert(false);
-                  }}
-                />
-                <Button
-                  label="Отмена"
-                  role="cancel"
-                  onPress={() => setShowResetAlert(false)}
-                />
-              </Alert.Actions>
-            </Alert>
-          </Section>
-        )}
+                  Проверка знаний
+                </Text>
+                <Text
+                  modifiers={[
+                    font({ textStyle: 'caption' }),
+                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                  ]}
+                >
+                  Смешанный тест по всем темам
+                </Text>
+              </VStack>
+            </HStack>
+          </NavigationLink>
+        </Section>
+
+        <Section>
+          <NavigationLink value="about">
+            <Label title="О проекте и обновления" systemImage="info.circle" />
+          </NavigationLink>
+        </Section>
       </Form>
 
       {categoriesData.map((cat) => (
